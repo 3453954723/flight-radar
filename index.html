@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>航班雷达</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        :root {
+            --bg-primary: #000000;
+            --bg-secondary: #0a0a0f;
+            --bg-glass: rgba(10, 10, 20, 0.9);
+            --accent: #00f0ff;
+            --accent-secondary: #7b2dff;
+            --accent-glow: rgba(0, 240, 255, 0.5);
+            --warning: #ff6b35;
+            --danger: #ff2d55;
+            --success: #00ff88;
+            --text-primary: #ffffff;
+            --text-secondary: rgba(255, 255, 255, 0.5);
+            --border: rgba(0, 240, 255, 0.2);
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+        }
+
+        /* 全屏地图 */
+        #map {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 50%;
+            z-index: 1;
+        }
+
+        /* 地图样式覆盖 - 暗色主题 */
+        .leaflet-container {
+            background: #0a0a14 !important;
+        }
+
+        .leaflet-tile-pane {
+            filter: invert(100%) hue-rotate(180deg) brightness(0.6) contrast(1.2) saturate(0.5);
+        }
+
+        .leaflet-control-zoom {
+            border: none !important;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5) !important;
+        }
+
+        .leaflet-control-zoom a {
+            background: var(--bg-glass) !important;
+            color: var(--accent) !important;
+            border: 1px solid var(--border) !important;
+            backdrop-filter: blur(10px);
+        }
+
+        .leaflet-control-zoom a:hover {
+            background: rgba(0, 240, 255, 0.1) !important;
+        }
+
+        /* 顶部状态栏 */
+        .top-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 56px;
+            background: linear-gradient(180deg, rgba(0,0,0,0.8) 0%, transparent 100%);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            z-index: 100;
+        }
+
+        .app-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .app-title .icon {
+            width: 36px;
+            height: 36px;
+            background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            box-shadow: 0 0 20px var(--accent-glow);
+        }
+
+        .app-title .text {
+            font-size: 18px;
+            font-weight: 700;
+            background: linear-gradient(90deg, var(--accent), #fff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .status-chip {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            background: var(--bg-glass);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            font-size: 13px;
+        }
+
+        .status-chip .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--success);
+            animation: pulse 2s infinite;
+        }
+
+        .status-chip .dot.offline {
+            background: var(--danger);
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        /* 控制面板 - 占下半边 */
+        .control-panel {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            top: 50%;
+            z-index: 100;
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .control-inner {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            padding: 12px;
+            padding-bottom: calc(12px + env(safe-area-inset-bottom));
+            overflow: hidden;
+        }
+
+        /* 快捷操作栏 */
+        .quick-actions {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 10px;
+            flex-shrink: 0;
+        }
+
+        .action-btn {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            padding: 10px 6px;
+            background: rgba(0, 240, 255, 0.05);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            color: var(--text-primary);
+            font-size: 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .action-btn:active {
+            transform: scale(0.95);
+            background: rgba(0, 240, 255, 0.1);
+        }
+
+        .action-btn .icon {
+            font-size: 22px;
+        }
+
+        .action-btn .value {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        /* 主面板 */
+        .main-panel {
+            background: var(--bg-glass);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            backdrop-filter: blur(20px);
+            overflow: hidden;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+
+        .panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+        }
+
+        .panel-title {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .flight-count {
+            background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+            padding: 3px 10px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        /* 范围控制 */
+        .range-control {
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+        }
+
+        .range-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .range-label {
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        .range-value {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        .range-slider {
+            width: 100%;
+            height: 6px;
+            -webkit-appearance: none;
+            background: rgba(255,255,255,0.1);
+            border-radius: 3px;
+            outline: none;
+        }
+
+        .range-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 22px;
+            height: 22px;
+            background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 15px var(--accent-glow);
+        }
+
+        /* 航班列表 */
+        .flight-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+            min-height: 0;
+        }
+
+        .flight-card {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px;
+            margin-bottom: 6px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 10px;
+            border: 1px solid transparent;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .flight-card:active {
+            background: rgba(0, 240, 255, 0.1);
+            border-color: var(--accent);
+        }
+
+        .flight-card.nearby {
+            border-color: var(--warning);
+            animation: warn-glow 2s infinite;
+        }
+
+        @keyframes warn-glow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(255, 107, 53, 0.4); }
+            50% { box-shadow: 0 0 15px 5px rgba(255, 107, 53, 0.2); }
+        }
+
+        .flight-icon {
+            width: 36px;
+            height: 36px;
+            background: rgba(0, 240, 255, 0.08);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+
+        .flight-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .flight-callsign {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--accent);
+            font-family: monospace;
+        }
+
+        .flight-route {
+            font-size: 11px;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .flight-dist {
+            text-align: right;
+            flex-shrink: 0;
+        }
+
+        .flight-dist .value {
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        .flight-dist .unit {
+            font-size: 9px;
+            color: var(--text-secondary);
+        }
+
+        .flight-dist.highlight .value {
+            color: var(--warning);
+        }
+
+        /* 用户位置标记 */
+        .user-marker-wrap {
+            position: relative;
+        }
+
+        .user-pin {
+            width: 20px;
+            height: 20px;
+            background: linear-gradient(135deg, #ff6b6b, #ff8e53);
+            border: 3px solid white;
+            border-radius: 50%;
+            box-shadow: 0 0 20px rgba(255, 107, 107, 0.8);
+            position: relative;
+            z-index: 2;
+        }
+
+        /* 雷达扫描效果 - 在搜索范围圆上 */
+        .radar-sweep-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            overflow: hidden;
+            border-radius: 50%;
+        }
+
+        .radar-sweep-overlay::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 50%;
+            height: 200%;
+            background: linear-gradient(
+                90deg,
+                transparent 0%,
+                rgba(0, 240, 255, 0.1) 30%,
+                rgba(0, 240, 255, 0.4) 50%,
+                rgba(0, 240, 255, 0.1) 70%,
+                transparent 100%
+            );
+            transform-origin: 0% 50%;
+            animation: radar-rotate 4s linear infinite;
+        }
+
+        .radar-sweep-overlay::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            border: 2px solid var(--accent);
+            border-radius: 50%;
+            box-shadow: 
+                0 0 10px var(--accent-glow),
+                inset 0 0 30px rgba(0, 240, 255, 0.1);
+        }
+
+        @keyframes radar-rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        /* 飞机标记 */
+        .plane-icon {
+            width: 28px;
+            height: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            filter: drop-shadow(0 0 8px var(--accent));
+        }
+
+        .plane-icon.nearby {
+            filter: drop-shadow(0 0 12px var(--warning));
+            animation: plane-pulse 1s infinite;
+        }
+
+        @keyframes plane-pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.3); }
+        }
+
+        /* 弹窗 */
+        .leaflet-popup-content-wrapper {
+            background: var(--bg-glass) !important;
+            backdrop-filter: blur(20px);
+            border-radius: 16px !important;
+            border: 1px solid var(--border) !important;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.8) !important;
+        }
+
+        .leaflet-popup-content {
+            margin: 14px !important;
+            color: white !important;
+            font-size: 14px;
+        }
+
+        .leaflet-popup-tip {
+            background: var(--bg-glass) !important;
+        }
+
+        /* 定位弹窗 */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.85);
+            backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .modal {
+            background: var(--bg-glass);
+            border: 1px solid var(--border);
+            border-radius: 24px;
+            padding: 28px;
+            margin: 20px;
+            max-width: 340px;
+            text-align: center;
+            transform: scale(0.9);
+            transition: transform 0.3s;
+        }
+
+        .modal-overlay.active .modal {
+            transform: scale(1);
+        }
+
+        .modal-icon {
+            width: 70px;
+            height: 70px;
+            background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+            margin: 0 auto 20px;
+            box-shadow: 0 0 30px var(--accent-glow);
+        }
+
+        .modal h2 {
+            font-size: 20px;
+            margin-bottom: 10px;
+        }
+
+        .modal p {
+            color: var(--text-secondary);
+            font-size: 14px;
+            line-height: 1.5;
+            margin-bottom: 20px;
+        }
+
+        .modal-btns {
+            display: flex;
+            gap: 10px;
+        }
+
+        .modal-btns button {
+            flex: 1;
+            padding: 14px;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s;
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+        }
+
+        .btn-outline:active {
+            background: rgba(255,255,255,0.1);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+            color: white;
+        }
+
+        .btn-primary:active {
+            transform: scale(0.95);
+        }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            top: 70px;
+            left: 50%;
+            transform: translateX(-50%) translateY(-100px);
+            background: var(--bg-glass);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            z-index: 500;
+            opacity: 0;
+            transition: all 0.3s;
+        }
+
+        .toast.show {
+            transform: translateX(-50%) translateY(0);
+            opacity: 1;
+        }
+
+        /* 加载层 */
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: #000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+            transition: opacity 0.5s;
+        }
+
+        .loading-overlay.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .radar-loader {
+            width: 100px;
+            height: 100px;
+            position: relative;
+        }
+
+        .radar-loader .ring {
+            position: absolute;
+            border: 2px solid var(--accent);
+            border-radius: 50%;
+            animation: radar-pulse 1.5s ease-out infinite;
+        }
+
+        .radar-loader .ring:nth-child(1) { width: 100%; height: 100%; }
+        .radar-loader .ring:nth-child(2) { width: 66%; height: 66%; top: 17%; left: 17%; animation-delay: 0.5s; }
+        .radar-loader .ring:nth-child(3) { width: 33%; height: 33%; top: 33.5%; left: 33.5%; animation-delay: 1s; }
+
+        @keyframes radar-pulse {
+            0% { transform: scale(0.5); opacity: 1; }
+            100% { transform: scale(1.2); opacity: 0; }
+        }
+
+        .radar-loader .sweep {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 46px;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent), transparent);
+            transform-origin: 0 50%;
+            animation: radar-spin 2s linear infinite;
+            border-radius: 2px;
+        }
+
+        @keyframes radar-spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .radar-loader .dot {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 12px;
+            height: 12px;
+            background: var(--accent);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 20px var(--accent);
+        }
+
+        .loading-text {
+            margin-top: 20px;
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+
+        /* 滚动条 */
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 2px;
+        }
+
+        /* 平板/桌面适配 */
+        @media (min-width: 768px) {
+            #map {
+                top: 0;
+                height: 100%;
+                right: 360px;
+                width: auto;
+            }
+
+            .control-panel {
+                top: 0;
+                width: 360px;
+                height: 100%;
+                background: var(--bg-glass);
+            }
+
+            .control-inner {
+                padding: 16px;
+            }
+
+            .flight-list {
+                max-height: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 加载层 -->
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="radar-loader">
+            <div class="ring"></div>
+            <div class="ring"></div>
+            <div class="ring"></div>
+            <div class="sweep"></div>
+            <div class="dot"></div>
+        </div>
+        <div class="loading-text">初始化雷达系统...</div>
+    </div>
+
+    <!-- 地图 -->
+    <div id="map"></div>
+
+    <!-- 顶部状态栏 -->
+    <div class="top-bar">
+        <div class="app-title">
+            <div class="icon">🛩️</div>
+            <span class="text">航班雷达</span>
+        </div>
+        <div class="status-chip">
+            <span class="dot" id="statusDot"></span>
+            <span id="statusText">在线</span>
+        </div>
+    </div>
+
+    <!-- 浮动控制面板 -->
+    <div class="control-panel">
+        <div class="control-inner">
+            <!-- 快捷操作 -->
+            <div class="quick-actions">
+                <button class="action-btn" onclick="getUserLocation()">
+                    <span class="icon">📍</span>
+                    <span id="locationLabel">定位</span>
+                </button>
+                <button class="action-btn" onclick="fetchFlights()">
+                    <span class="icon">🔄</span>
+                    <span>刷新</span>
+                </button>
+                <button class="action-btn" onclick="toggleAutoRefresh()">
+                    <span class="icon" id="autoRefreshIcon">⏱️</span>
+                    <span id="autoRefreshLabel">自动</span>
+                </button>
+                <button class="action-btn" onclick="toggleVibration()">
+                    <span class="icon" id="vibIcon">📳</span>
+                    <span id="vibLabel">预警</span>
+                </button>
+            </div>
+
+            <!-- 主面板 -->
+            <div class="main-panel">
+                <div class="panel-header">
+                    <div class="panel-title">
+                        <span>✈️</span>
+                        <span id="flightCountBadge">0 架航班</span>
+                    </div>
+                    <span class="flight-count" id="nearestBadge">最近 -- km</span>
+                </div>
+
+                <!-- 范围控制 -->
+                <div class="range-control">
+                    <div class="range-header">
+                        <span class="range-label">监控范围</span>
+                        <span class="range-value"><span id="rangeVal">50</span> km</span>
+                    </div>
+                    <input type="range" class="range-slider" id="rangeSlider" min="10" max="200" value="50" oninput="updateRange(this.value)">
+                </div>
+
+                <!-- 航班列表 -->
+                <div class="flight-list" id="flightList">
+                    <div style="text-align:center;padding:30px;color:var(--text-secondary);">
+                        <div style="font-size:40px;margin-bottom:12px;opacity:0.4;">🛩️</div>
+                        <div>请先获取位置</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 定位弹窗 -->
+    <div class="modal-overlay" id="locationModal">
+        <div class="modal">
+            <div class="modal-icon">📍</div>
+            <h2>开启定位服务</h2>
+            <p>需要获取您的位置来显示附近航班并提供距离预警</p>
+            <div class="modal-btns">
+                <button class="btn-outline" onclick="skipLocation()">稍后</button>
+                <button class="btn-primary" onclick="requestLocation()">开启定位</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast">
+        <span>✈️</span>
+        <span id="toastMsg">航班进入预警范围</span>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // 状态
+        let map, userMarker, radarCircle, radarSweep;
+        let planeMarkers = [];
+        let userLocation = null;
+        let searchRange = 50;
+        let autoRefresh = true;
+        let vibrationEnabled = true;
+        let refreshInterval = null;
+        let allFlights = [];
+        let prevNearestFlight = null;
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            loadSettings();
+            initMap();
+        });
+
+        function loadSettings() {
+            const r = localStorage.getItem('fr_range');
+            if (r) {
+                searchRange = parseInt(r);
+                document.getElementById('rangeSlider').value = searchRange;
+                document.getElementById('rangeVal').textContent = searchRange;
+            }
+            const v = localStorage.getItem('fr_vibration');
+            if (v !== null) {
+                vibrationEnabled = v === 'true';
+                updateVibUI();
+            }
+            const ar = localStorage.getItem('fr_autoRefresh');
+            if (ar !== null) {
+                autoRefresh = ar === 'true';
+            }
+            const loc = localStorage.getItem('fr_location');
+            if (loc) userLocation = JSON.parse(loc);
+        }
+
+        function saveSettings() {
+            localStorage.setItem('fr_range', searchRange);
+            localStorage.setItem('fr_vibration', vibrationEnabled);
+            localStorage.setItem('fr_autoRefresh', autoRefresh);
+            if (userLocation) localStorage.setItem('fr_location', JSON.stringify(userLocation));
+        }
+
+        function initMap() {
+            const center = userLocation || [30.23, 120.43];
+            
+            // 更新UI状态
+            updateAutoRefreshUI();
+            
+            setTimeout(() => {
+                document.getElementById('loadingOverlay').classList.add('hidden');
+                if (!userLocation) {
+                    document.getElementById('locationModal').classList.add('active');
+                }
+            }, 600);
+
+            map = L.map('map', {
+                center: center,
+                zoom: userLocation ? 10 : 4,
+                zoomControl: true,
+                preferCanvas: true
+            });
+
+            // 高德地图暗色版 - 使用滤镜实现暗色效果
+            L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+                subdomains: ['1', '2', '3', '4'],
+                maxZoom: 18,
+                attribution: '© 高德地图'
+            }).addTo(map);
+
+            if (userLocation) {
+                updateUserMarker();
+                fetchFlights();
+            }
+
+            // 启用点击地图选择位置
+            enableMapClick();
+            
+            startAutoRefresh();
+        }
+
+        function requestLocation() {
+            document.getElementById('locationModal').classList.remove('active');
+            getUserLocation();
+        }
+
+        function skipLocation() {
+            document.getElementById('locationModal').classList.remove('active');
+            userLocation = { lat: 30.23, lon: 120.43 };
+            updateUserMarker();
+            fetchFlights();
+            showToast('点击地图可手动选择位置', '👆');
+        }
+
+        let watchId = null;
+        let locationAccuracy = null;
+
+        function getUserLocation() {
+            document.getElementById('locationLabel').textContent = '定位中...';
+            showToast('正在获取精确定位...', '📍');
+            
+            // 先尝试高精度定位
+            if (navigator.geolocation) {
+                // 使用 watchPosition 持续获取更准确的位置
+                watchId = navigator.geolocation.watchPosition(
+                    pos => {
+                        const accuracy = pos.coords.accuracy;
+                        locationAccuracy = accuracy;
+                        
+                        userLocation = { 
+                            lat: pos.coords.latitude, 
+                            lon: pos.coords.longitude 
+                        };
+                        
+                        // 如果精度足够好，停止监听
+                        if (accuracy < 100) {
+                            navigator.geolocation.clearWatch(watchId);
+                            document.getElementById('locationLabel').textContent = '精准';
+                            showToast(`定位成功 (精度 ${Math.round(accuracy)}m)`, '✅');
+                        } else {
+                            document.getElementById('locationLabel').textContent = `${Math.round(accuracy)}m`;
+                        }
+                        
+                        updateUserMarker();
+                        saveSettings();
+                        fetchFlights();
+                    },
+                    err => {
+                        console.error('定位错误:', err);
+                        document.getElementById('locationLabel').textContent = '重试';
+                        if (!userLocation) {
+                            userLocation = { lat: 30.23, lon: 120.43 };
+                            showToast('定位失败，点击地图选择位置', '⚠️');
+                            updateUserMarker();
+                            fetchFlights();
+                        }
+                    },
+                    { 
+                        enableHighAccuracy: true, 
+                        timeout: 30000,
+                        maximumAge: 0
+                    }
+                );
+            } else {
+                showToast('浏览器不支持定位', '❌');
+            }
+        }
+
+        // 点击地图选择位置
+        function enableMapClick() {
+            map.on('click', function(e) {
+                userLocation = { lat: e.latlng.lat, lon: e.latlng.lng };
+                document.getElementById('locationLabel').textContent = '手动';
+                locationAccuracy = null;
+                updateUserMarker();
+                saveSettings();
+                fetchFlights();
+                showToast(`已选择位置`, '📍');
+            });
+        }
+
+        function updateUserMarker() {
+            if (!map) return;
+
+            if (userMarker) map.removeLayer(userMarker);
+            if (radarCircle) map.removeLayer(radarCircle);
+            if (radarSweep) map.removeLayer(radarSweep);
+
+            // 精度信息
+            const accuracyText = locationAccuracy ? `<br>精度: ${Math.round(locationAccuracy)}m` : '';
+            
+            // 用户位置
+            const userIcon = L.divIcon({
+                className: '',
+                html: '<div class="user-pin"></div>',
+                iconSize: [20, 20],
+                iconAnchor: [10, 10]
+            });
+            userMarker = L.marker([userLocation.lat, userLocation.lon], { icon: userIcon })
+                .addTo(map).bindPopup(`<b>📍 我的位置</b>${accuracyText}<br><small>点击地图可更改位置</small>`);
+
+            // 雷达范围圆 + 扫描效果
+            const radiusMeters = searchRange * 1000;
+            radarCircle = L.circle([userLocation.lat, userLocation.lon], {
+                radius: radiusMeters,
+                color: '#00f0ff',
+                fillColor: 'transparent',
+                weight: 2,
+                dashArray: '5, 5',
+                className: 'radar-range-circle'
+            }).addTo(map);
+
+            // 添加扫描效果覆盖层
+            const sweepIcon = L.divIcon({
+                className: '',
+                html: `<div class="radar-sweep-overlay" style="width:${radiusMeters*2}px;height:${radiusMeters*2}px;margin-left:-${radiusMeters}px;margin-top:-${radiusMeters}px;"></div>`,
+                iconSize: [0, 0]
+            });
+            radarSweep = L.marker([userLocation.lat, userLocation.lon], { icon: sweepIcon }).addTo(map);
+
+            map.setView([userLocation.lat, userLocation.lon], 10, { animate: false });
+        }
+
+        async function fetchFlights() {
+            if (!userLocation) return;
+
+            document.getElementById('statusText').textContent = '更新中...';
+
+            try {
+                const res = await fetch('/api/fr24');
+                const text = await res.text();
+                const match = text.match(/\{[\s\S]*\}/);
+                if (!match) throw new Error('Invalid');
+
+                const data = JSON.parse(match[0]);
+                allFlights = [];
+
+                for (const [k, v] of Object.entries(data)) {
+                    if (!Array.isArray(v) || v.length < 14) continue;
+                    try {
+                        const lat = parseFloat(v[1]), lon = parseFloat(v[2]);
+                        if (isNaN(lat) || isNaN(lon)) continue;
+                        const dist = haversine(userLocation.lat, userLocation.lon, lat, lon);
+                        allFlights.push({
+                            hex: k,
+                            callsign: (v[16] || v[13] || 'N/A').trim(),
+                            lat, lon,
+                            heading: v[3] || 0,
+                            altitude: v[4] || 0,
+                            speed: v[5] || 0,
+                            aircraft: v[8] || 'N/A',
+                            origin: v[11] || '',
+                            dest: v[12] || '',
+                            dist
+                        });
+                    } catch (e) {}
+                }
+
+                const nearby = allFlights.filter(f => f.dist <= searchRange).sort((a, b) => a.dist - b.dist);
+                updateMap(nearby);
+                updateUI(nearby);
+                checkAlert(nearby);
+
+                document.getElementById('statusDot').classList.remove('offline');
+                document.getElementById('statusText').textContent = '在线';
+
+            } catch (e) {
+                document.getElementById('statusDot').classList.add('offline');
+                document.getElementById('statusText').textContent = '离线';
+            }
+        }
+
+        function haversine(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        }
+
+        function updateMap(flights) {
+            planeMarkers.forEach(m => map.removeLayer(m));
+            planeMarkers = [];
+
+            flights.forEach(f => {
+                const isNear = f.dist <= 15;
+                const icon = L.divIcon({
+                    className: '',
+                    html: `<div class="plane-icon ${isNear ? 'nearby' : ''}" style="transform:rotate(${f.heading}deg)">✈️</div>`,
+                    iconSize: [28, 28],
+                    iconAnchor: [14, 14]
+                });
+                const m = L.marker([f.lat, f.lon], { icon: icon })
+                    .addTo(map)
+                    .bindPopup(`
+                        <div style="min-width:160px">
+                            <div style="font-size:18px;font-weight:700;color:#00f0ff;margin-bottom:6px">${f.callsign}</div>
+                            <div style="font-size:11px;color:rgba(255,255,255,0.5);margin-bottom:10px">${f.aircraft}</div>
+                            <div style="font-size:13px;margin-bottom:8px">${f.origin || '---'} → ${f.dest || '---'}</div>
+                            <div style="font-size:12px;display:flex;gap:12px">
+                                <span>高度: ${f.altitude > 0 ? f.altitude.toLocaleString() + ' ft' : '地面'}</span>
+                                <span style="color:${f.dist <= 15 ? '#ff6b35' : 'inherit'}">距离: ${f.dist.toFixed(1)} km</span>
+                            </div>
+                        </div>
+                    `);
+                planeMarkers.push(m);
+            });
+        }
+
+        function updateUI(flights) {
+            document.getElementById('flightCountBadge').textContent = flights.length + ' 架航班';
+            const nearestDist = flights.length > 0 ? flights[0].dist.toFixed(1) : '--';
+            document.getElementById('nearestBadge').textContent = '最近 ' + nearestDist + ' km';
+
+            const list = document.getElementById('flightList');
+            if (flights.length === 0) {
+                list.innerHTML = `<div style="text-align:center;padding:30px;color:var(--text-secondary)">
+                    <div style="font-size:40px;margin-bottom:12px;opacity:0.4">🛩️</div>
+                    <div>附近暂无航班</div>
+                </div>`;
+                return;
+            }
+
+            list.innerHTML = flights.slice(0, 20).map(f => `
+                <div class="flight-card ${f.dist <= 15 ? 'nearby' : ''}" onclick="focusFlight(${f.lat}, ${f.lon}, '${f.callsign}')">
+                    <div class="flight-icon">✈️</div>
+                    <div class="flight-info">
+                        <div class="flight-callsign">${f.callsign}</div>
+                        <div class="flight-route">${f.origin || '---'} → ${f.dest || '---'}</div>
+                    </div>
+                    <div class="flight-dist ${f.dist <= 15 ? 'highlight' : ''}">
+                        <div class="value">${f.dist.toFixed(1)}</div>
+                        <div class="unit">km</div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function focusFlight(lat, lon, callsign) {
+            map.setView([lat, lon], 12);
+            planeMarkers.forEach(m => {
+                const p = m.getPopup();
+                if (p && p.getContent().includes(callsign)) m.openPopup();
+            });
+        }
+
+        function updateRange(val) {
+            searchRange = parseInt(val);
+            document.getElementById('rangeVal').textContent = searchRange;
+            saveSettings();
+            updateUserMarker();
+            if (allFlights.length > 0) {
+                const nearby = allFlights.filter(f => f.dist <= searchRange).sort((a, b) => a.dist - b.dist);
+                updateMap(nearby);
+                updateUI(nearby);
+            }
+        }
+
+        function toggleVibration() {
+            vibrationEnabled = !vibrationEnabled;
+            updateVibUI();
+            saveSettings();
+        }
+
+        function updateVibUI() {
+            document.getElementById('vibIcon').textContent = vibrationEnabled ? '📳' : '📵';
+            document.getElementById('vibLabel').textContent = vibrationEnabled ? '预警' : '静音';
+        }
+
+        function toggleAutoRefresh() {
+            autoRefresh = !autoRefresh;
+            updateAutoRefreshUI();
+            saveSettings();
+            if (autoRefresh) {
+                startAutoRefresh();
+                showToast('自动刷新已开启 (3秒)', '⏱️');
+            } else {
+                clearInterval(refreshInterval);
+                showToast('自动刷新已关闭', '⏸️');
+            }
+        }
+
+        function updateAutoRefreshUI() {
+            document.getElementById('autoRefreshIcon').textContent = autoRefresh ? '⏱️' : '⏸️';
+            document.getElementById('autoRefreshLabel').textContent = autoRefresh ? '自动' : '手动';
+            document.getElementById('autoRefreshLabel').style.color = autoRefresh ? 'var(--accent)' : 'var(--text-secondary)';
+        }
+
+        function checkAlert(flights) {
+            if (!vibrationEnabled) return;
+            
+            // 筛选移动中的飞机（不在地面）
+            const flyingFlights = flights.filter(f => f.altitude > 0);
+            
+            if (flyingFlights.length > 0) {
+                const nearestFlying = flyingFlights[0];
+                
+                // 如果最近航班变化了，振动提醒
+                if (!prevNearestFlight || 
+                    prevNearestFlight.callsign !== nearestFlying.callsign ||
+                    Math.abs(prevNearestFlight.dist - nearestFlying.dist) > 0.5) {
+                    
+                    if (navigator.vibrate) {
+                        // 根据距离调整振动强度
+                        if (nearestFlying.dist <= 15) {
+                            navigator.vibrate([200, 100, 200, 100, 200]); // 近距离强振动
+                        } else if (nearestFlying.dist <= 30) {
+                            navigator.vibrate([150, 80, 150]); // 中距离
+                        } else {
+                            navigator.vibrate([100]); // 远距离轻振动
+                        }
+                    }
+                    
+                    showToast(`${nearestFlying.callsign} ${nearestFlying.dist.toFixed(1)}km ${nearestFlying.altitude.toLocaleString()}ft`, '✈️');
+                    prevNearestFlight = nearestFlying;
+                }
+            }
+        }
+
+        function showToast(msg, icon) {
+            const t = document.getElementById('toast');
+            document.getElementById('toastMsg').textContent = msg;
+            t.querySelector('span').textContent = icon || '✈️';
+            t.classList.add('show');
+            setTimeout(() => t.classList.remove('show'), 3000);
+        }
+
+        function startAutoRefresh() {
+            clearInterval(refreshInterval);
+            refreshInterval = setInterval(() => {
+                if (userLocation) fetchFlights();
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
